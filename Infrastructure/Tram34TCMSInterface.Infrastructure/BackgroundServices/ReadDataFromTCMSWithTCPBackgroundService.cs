@@ -477,6 +477,513 @@
 //    }
 //}
 
+//using MediatR;
+//using Microsoft.Extensions.Configuration;
+//using Microsoft.Extensions.Hosting;
+//using System.Buffers.Binary;
+//using System.Net;
+//using System.Net.Sockets;
+//using System.Runtime.InteropServices;
+//using System.Text;
+//using System.Text.Json;
+//using System.Text.Json.Serialization;
+//using Tram34TCMSInterface.Application.Features.ReadDataFromTCMSWithTCP;
+//using Tram34TCMSInterface.Application.Features.SendCoupledDataToCoupleExchangeFromTCMS;
+//using Tram34TCMSInterface.Application.Abstractions.LogService;
+//using Tram34TCMSInterface.Domain.Models;
+//using Tram34TCMSInterface.Application.Features.SendTakoMeterPulseDataToTakoReadExchangeFromTCMS;
+//using System.Threading.Channels;
+//using Tram34TCMSInterface.Domain.Log;
+//using Tram34TCMSInterface.Application.Abstractions.Common;
+//using System.Net.NetworkInformation;
+
+//namespace Tram34TCMSInterface.Infrastructure.BackgroundServices
+//{
+//    public class ReadDataFromTCMSWithTCPBackgroundService : BackgroundService
+//    {
+//        private readonly IMediator mediator;
+//        private readonly IConfiguration configuration;
+//        private readonly ILogService logService;
+//        private readonly ILogFactory logFactory;
+//        private readonly ITrainContext trainContext;
+
+//        private TcpClient? client;
+//        private NetworkStream? stream;
+//        private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+
+
+
+
+//        private const int HEADER_SIZE = 4;
+//        private const int MAX_MESSAGE = 1500;
+//        private const byte NEWLINE = (byte)'\n';
+
+//        public ReadDataFromTCMSWithTCPBackgroundService(
+//            IMediator mediator,
+//            IConfiguration configuration,
+//            ILogService logService,
+//            ILogFactory logFactory,
+//            ITrainContext trainContext)
+//        {
+//            this.mediator = mediator;
+//            this.configuration = configuration;
+//            this.logService = logService;
+//            this.logFactory = logFactory;
+//            this.trainContext = trainContext;
+//        }
+
+//        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+//        {
+//            var ip = IPAddress.Parse(configuration["TCP:Address"]);
+//            var port = int.Parse(configuration["TCP:SourcePort"]);
+//            var delay = int.Parse(configuration["TCP:delayToRabbit"]);
+
+//            while (!stoppingToken.IsCancellationRequested)
+//            {
+//                try
+//                {
+
+//                    if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//                    {
+//                        logService.SendLogAsync<EventLog>(logFactory.CreateEventLog("733 - [TCP] Connecting...", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//                    }
+
+
+//                    Console.WriteLine("[TCP] Connecting...");
+//                    client = new TcpClient(AddressFamily.InterNetwork);
+//                    await client.ConnectAsync(ip, port, stoppingToken);
+//                    var processingChannel =
+//    Channel.CreateBounded<byte[]>(new BoundedChannelOptions(100)
+//    {
+//        FullMode = BoundedChannelFullMode.Wait
+//    });
+
+
+//                    stream = client.GetStream();
+
+
+//                    if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//                    {
+//                        logService.SendLogAsync<EventLog>(logFactory.CreateEventLog("734 - [TCP] Connected", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//                    }
+
+//                    Console.WriteLine("[TCP] Connected");
+
+//                    using var cts =
+//                        CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+//                    var processorTask = ProcessChannelAsync(processingChannel, cts.Token); //sonradan ekledik
+//                    var readTask = HandleReadAsync(stream, processingChannel, cts.Token);
+//                    var writeTask = HandleWriteAsync(stream, cts.Token);
+
+//                    await Task.WhenAny(readTask, writeTask);
+//                    cts.Cancel();
+
+//                    await Task.WhenAll(
+//                        readTask.ContinueWith(_ => { }),
+//                        writeTask.ContinueWith(_ => { }),
+//                         processorTask.ContinueWith(_ => { }) //sonradan ekledik
+//                    );
+//                }
+//                catch (Exception ex)
+//                {
+//                    Console.WriteLine($"[TCP][ERROR] {ex.Message}");
+//                }
+//                finally
+//                {
+//                    Cleanup();
+
+//                    if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//                    {
+//                        logService.SendLogAsync<EventLog>(logFactory.CreateEventLog($"735 - [TCP] Reconnecting in {delay} ms...", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//                    }
+
+//                    Console.WriteLine($"[TCP] Reconnecting in {delay} ms...");
+//                    await Task.Delay(delay, stoppingToken);
+//                }
+//            }
+//        }
+
+//        // ===================== READ =====================
+
+//        //private async Task HandleReadAsync(
+//        //    NetworkStream stream,
+//        //     Channel<byte[]> channel,
+//        //    CancellationToken token)
+//        //{
+//        //    if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//        //    {
+//        //        logService.SendLogAsync<EventLog>(logFactory.CreateEventLog("736 - [TCP][READ] Started", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//        //    }
+//        //    Console.WriteLine("[TCP][READ] Started");
+
+//        //    var buffer = new List<byte>(8192);
+//        //    var temp = new byte[1024];
+
+//        //    while (!token.IsCancellationRequested)
+//        //    {
+//        //        int read = await stream.ReadAsync(temp, token);
+//        //        if (read == 0)
+//        //        {
+
+//        //            if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//        //            {
+//        //                logService.SendLogAsync<EventLog>(logFactory.CreateEventLog("737 - [TCP][READ] Closed", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//        //            }
+//        //            throw new IOException("TCP closed");
+
+//        //        }
+
+//        //        buffer.AddRange(temp.AsSpan(0, read).ToArray());
+
+//        //        Console.WriteLine($"[TCP][READ] {read} bytes, buffer={buffer.Count}");
+
+
+
+//        //        while (true)
+//        //        {
+//        //            if (buffer.Count < HEADER_SIZE)
+//        //                break;
+
+//        //            int len = BinaryPrimitives.ReadInt32BigEndian(
+//        //                CollectionsMarshal.AsSpan(buffer).Slice(0, HEADER_SIZE));
+
+//        //            if (len <= 0 || len > MAX_MESSAGE)
+//        //            {
+//        //                ResyncToHeader(buffer);
+//        //                continue;
+//        //            }
+
+//        //            int total = HEADER_SIZE + len + 1;
+
+//        //            if (buffer.Count < total)
+//        //                break;
+
+//        //            // newline kontrol
+//        //            if (buffer[HEADER_SIZE + len] != NEWLINE)
+//        //            {
+//        //                if (Convert.ToBoolean(configuration["LogStatus:Error"]) && trainContext.TrainId != null)
+//        //                {
+//        //                    logService.SendLogAsync<ErrorLog>(logFactory.CreateErrorLog("762 - Paket sonunda \\n bulunamadı ", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//        //                }
+
+//        //                Console.WriteLine("[TCP][READ] NEWLINE ERROR → RESYNC");
+//        //                buffer.RemoveAt(0);
+//        //                continue;
+//        //            }
+
+//        //            byte[] payload = buffer
+//        //                .GetRange(HEADER_SIZE, len)
+//        //                .ToArray();
+
+//        //            buffer.RemoveRange(0, total);
+
+//        //            await channel.Writer.WriteAsync(payload, token);
+//        //        }
+
+
+//        //    }
+//        //}
+
+
+
+//        private async Task HandleReadAsync(
+//    NetworkStream stream,
+//    Channel<byte[]> channel,
+//    CancellationToken token)
+//        {
+//            if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//            {
+//                logService.SendLogAsync<EventLog>(
+//                    logFactory.CreateEventLog("736 - [TCP][READ] Started",
+//                    configuration["Log:TCMSSource"],
+//                    configuration["Log:TCMSSource"]));
+//            }
+
+//            Console.WriteLine("[TCP][READ] Started");
+
+//            var buffer = new List<byte>(8192);
+//            var temp = new byte[1024];
+
+//            while (!token.IsCancellationRequested)
+//            {
+//                int read = await stream.ReadAsync(temp, token);
+
+//                if (read == 0)
+//                    throw new IOException("TCP closed");
+
+//                buffer.AddRange(temp.AsSpan(0, read).ToArray());
+
+//                Console.WriteLine($"[TCP][READ] {read} bytes, buffer={buffer.Count}");
+
+//                while (TryExtractFrame(buffer, out var payload))
+//                {
+//                    await channel.Writer.WriteAsync(payload, token);
+//                }
+//            }
+//        }
+
+//        private bool TryExtractFrame(List<byte> buffer, out byte[] payload)
+//        {
+//            payload = null;
+
+//            if (buffer.Count < HEADER_SIZE)
+//                return false;
+
+//            // buffer içinde scan yapıyoruz (resync burada)
+//            for (int offset = 0; offset <= buffer.Count - HEADER_SIZE; offset++)
+//            {
+//                int len = BinaryPrimitives.ReadInt32BigEndian(
+//                    CollectionsMarshal.AsSpan(buffer).Slice(offset, HEADER_SIZE));
+
+//                if (len <= 0 || len > MAX_MESSAGE)
+//                    continue;
+
+//                int total = HEADER_SIZE + len + 1;
+
+//                if (buffer.Count - offset < total)
+//                    break;
+
+//                if (buffer[offset + HEADER_SIZE + len] != NEWLINE)
+//                    continue;
+
+//                payload = buffer
+//                    .GetRange(offset + HEADER_SIZE, len)
+//                    .ToArray();
+
+//                buffer.RemoveRange(0, offset + total);
+
+//                return true;
+//            }
+
+//            // hiçbir valid frame yoksa buffer çok büyümesin
+//            if (buffer.Count > 8192)
+//            {
+//                buffer.RemoveRange(0, buffer.Count - HEADER_SIZE);
+//            }
+
+//            return false;
+//        }
+
+
+//        private async Task ProcessChannelAsync(Channel<byte[]> channel,CancellationToken token)
+//        {
+//            await foreach (var payload in channel.Reader.ReadAllAsync(token))
+//            {
+//                await SafeProcessAsync(
+//                    payload,
+//                    client?.Client.RemoteEndPoint as IPEndPoint,
+//                    token);
+//            }
+//        }
+
+
+
+//        // ===================== RESYNC =====================
+
+//        private void ResyncToHeader(List<byte> buffer)
+//        {
+//            while (buffer.Count >= HEADER_SIZE)
+//            {
+//                int len = BinaryPrimitives.ReadInt32BigEndian(
+//                    CollectionsMarshal.AsSpan(buffer).Slice(0, HEADER_SIZE));
+
+//                if (len > 0 && len <= MAX_MESSAGE)
+//                    return;
+
+//                buffer.RemoveAt(0);
+//            }
+
+//            if (buffer.Count > 8192)
+//                buffer.Clear();
+//        }
+
+//        // ===================== PROCESS =====================
+
+//        private async Task SafeProcessAsync(
+//            byte[] jsonBytes,
+//            IPEndPoint? remote,
+//            CancellationToken token)
+//        {
+//            try
+//            {
+//                await ProcessAsync(jsonBytes, remote, token);
+//            }
+//            catch (Exception ex)
+//            {
+//                Console.WriteLine($"[PROCESS][ERROR] {ex.Message}");
+//            }
+//        }
+
+//        private async Task ProcessAsync(
+//            byte[] jsonBytes,
+//            IPEndPoint? remote,
+//            CancellationToken token)
+//        {
+//            JsonDocumentFormatUDP.TrainData? data;
+
+//            try
+//            {
+//                data = JsonSerializer.Deserialize<JsonDocumentFormatUDP.TrainData>(
+//                    jsonBytes,
+//                    new JsonSerializerOptions
+//                    {
+//                        PropertyNameCaseInsensitive = true,
+//                        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+//                    });
+//            }
+//            catch
+//            {
+
+//                if (Convert.ToBoolean(configuration["LogStatus:Error"]) && trainContext.TrainId != null)
+//                {
+//                    logService.SendLogAsync<ErrorLog>(logFactory.CreateErrorLog("763 - [PROCESS] JSON parse sırasında hata oluştu", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//                }
+//                Console.WriteLine("[PROCESS] JSON parse failed");
+//                return;
+//            }
+
+//            if (data == null)
+//                return;
+//            if (Convert.ToBoolean(configuration["LogStatus:Event"]) && trainContext.TrainId != null)
+//            {
+//                logService.SendLogAsync<EventLog>(logFactory.CreateEventLog("738 - [PROCESS] JSON parse başarılı", configuration["Log:TCMSSource"], configuration["Log:TCMSSource"]));
+//            }
+//            Console.WriteLine("[PROCESS] JSON parsed OK");
+
+//            var result = await mediator.Send(
+//                new ReadDataFromTCMSWithTCPCommand
+//                {
+//                    DataBytes = jsonBytes,
+//                    RemoteEndPoint = remote
+//                },
+//                token);
+
+//            if (result == null)
+//                return;
+
+//            await mediator.Send(
+//                new SendCoupledDataToCoupleExchangeFromTCMSCommand { trainData = result },
+//                token);
+
+//            await mediator.Send(
+//                new SendTakoMeterPulseDataToTakoReadExchangeFromTCMSCommand { trainData = result },
+//                token);
+//        }
+
+//        // ===================== WRITE =====================
+
+
+
+
+//private static string GetHostIp()
+//    {
+//            string hostIp = Environment.GetEnvironmentVariable("HOST_IPV4");
+//            return hostIp;
+//        }
+
+
+//    private async Task HandleWriteAsync(
+//     NetworkStream stream,
+//     CancellationToken cancellationToken)
+//        {
+//            Console.WriteLine("[TCP][WRITE] Started");
+
+//            uint heartbeat = 0;
+//            var ip = GetHostIp();
+//            while (!cancellationToken.IsCancellationRequested)
+//            {
+//                try
+//                {
+//                    var now = DateTime.UtcNow;
+
+//                    var outgoingData = new
+//                    {
+//                        TimeStamp = now.ToString("yyyy-MM-ddTHH:mm:ss"),
+//                        vDate = now.ToString("yyyy-MM-dd"),
+//                        vTime = now.ToString("HH:mm:ss"),
+//                        IP = ip,
+//                        Heartbeat = heartbeat++,
+
+//                        YBS_Announcement_State = true,
+//                        YBS_Intercom_State = true,
+
+//                        YBS_Intercom_1 = false,
+//                        YBS_Intercom_2 = false,
+//                        YBS_Intercom_3 = false,
+//                        YBS_Intercom_4 = false,
+//                        YBS_Intercom_5 = false,
+//                        YBS_Intercom_6 = false,
+//                        YBS_Intercom_7 = false,
+//                        YBS_Intercom_8 = false
+//                    };
+
+//                    string json = JsonSerializer.Serialize(outgoingData);
+//                    byte[] body = Encoding.UTF8.GetBytes(json);
+
+//                    // HEADER(4) + BODY + \n
+//                    byte[] packet = new byte[HEADER_SIZE + body.Length + 1];
+
+//                    BinaryPrimitives.WriteInt32BigEndian(
+//                        packet.AsSpan(0, HEADER_SIZE),
+//                        body.Length);
+
+//                    Buffer.BlockCopy(
+//                        body,
+//                        0,
+//                        packet,
+//                        HEADER_SIZE,
+//                        body.Length);
+
+//                    packet[^1] = NEWLINE;
+
+//                    //await stream.WriteAsync(packet, cancellationToken);
+//                    //await stream.FlushAsync(cancellationToken);
+
+//                    await _writeLock.WaitAsync(cancellationToken);
+//                    try
+//                    {
+//                        await stream.WriteAsync(packet, cancellationToken);
+//                        await stream.FlushAsync(cancellationToken);
+//                    }
+//                    finally
+//                    {
+//                        _writeLock.Release();
+//                    }
+
+
+//                    Console.WriteLine($"[TCP][WRITE] Sent {body.Length} bytes");
+//                    Console.WriteLine($"[TCP][WRITE][JSON] {json}");
+
+//                    await Task.Delay(500, cancellationToken);
+//                }
+//                catch (OperationCanceledException)
+//                {
+//                    break;
+//                }
+//                catch (Exception ex)
+//                {
+//                    Console.WriteLine($"[TCP][WRITE][ERROR] {ex.Message}");
+//                    throw; // bağlantı koparsa yukarı düşsün → reconnect
+//                }
+//            }
+//        }
+
+//        // ===================== CLEANUP =====================
+
+//        private void Cleanup()
+//        {
+//            try { stream?.Dispose(); } catch { }
+//            try { client?.Dispose(); } catch { }
+//            stream = null;
+//            client = null;
+//        }
+//    }
+//}
+
+
+//TEST
+
 using MediatR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -487,28 +994,28 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Channels;
 using Tram34TCMSInterface.Application.Features.ReadDataFromTCMSWithTCP;
 using Tram34TCMSInterface.Application.Features.SendCoupledDataToCoupleExchangeFromTCMS;
-using Tram34TCMSInterface.Application.Abstractions.LogService;
-using Tram34TCMSInterface.Domain.Models;
 using Tram34TCMSInterface.Application.Features.SendTakoMeterPulseDataToTakoReadExchangeFromTCMS;
-using System.Threading.Channels;
+using Tram34TCMSInterface.Application.Abstractions.LogService;
+using Tram34TCMSInterface.Application.Abstractions.Common;
+using Tram34TCMSInterface.Domain.Models;
+using Tram34TCMSInterface.Domain.Log;
 
 namespace Tram34TCMSInterface.Infrastructure.BackgroundServices
 {
     public class ReadDataFromTCMSWithTCPBackgroundService : BackgroundService
     {
-        private readonly IMediator mediator;
-        private readonly IConfiguration configuration;
-        private readonly ILogService logService;
+        private readonly IMediator _mediator;
+        private readonly IConfiguration _configuration;
+        private readonly ILogService _logService;
+        private readonly ILogFactory _logFactory;
+        private readonly ITrainContext _trainContext;
 
-        private TcpClient? client;
-        private NetworkStream? stream;
+        private TcpClient? _client;
+        private NetworkStream? _stream;
         private readonly SemaphoreSlim _writeLock = new(1, 1);
-
-
-
-
 
         private const int HEADER_SIZE = 4;
         private const int MAX_MESSAGE = 1500;
@@ -517,50 +1024,87 @@ namespace Tram34TCMSInterface.Infrastructure.BackgroundServices
         public ReadDataFromTCMSWithTCPBackgroundService(
             IMediator mediator,
             IConfiguration configuration,
-            ILogService logService)
+            ILogService logService,
+            ILogFactory logFactory,
+            ITrainContext trainContext)
         {
-            this.mediator = mediator;
-            this.configuration = configuration;
-            this.logService = logService;
+            _mediator = mediator;
+            _configuration = configuration;
+            _logService = logService;
+            _logFactory = logFactory;
+            _trainContext = trainContext;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            var ip = IPAddress.Parse(configuration["TCP:Address"]);
-            var port = int.Parse(configuration["TCP:SourcePort"]);
-            var delay = int.Parse(configuration["TCP:delayToRabbit"]);
+            var ip = IPAddress.Parse(_configuration["TCP:Address"] ?? "127.0.0.1");
+            var port = int.Parse(_configuration["TCP:SourcePort"] ?? "5000");
+            var delay = int.Parse(_configuration["TCP:delayToRabbit"] ?? "5000");
 
             while (!stoppingToken.IsCancellationRequested)
             {
+                Channel<byte[]>? processingChannel = null;
+                CancellationTokenSource? cts = null;
+
                 try
                 {
+                    if (Convert.ToBoolean(_configuration["LogStatus:Event"]) && _trainContext.TrainId != null)
+                    {
+                        _ = _logService.SendLogAsync<EventLog>(_logFactory.CreateEventLog("733 - [TCP] Connecting...", _configuration["Log:TCMSSource"], _configuration["Log:TCMSSource"]));
+                    }
+
                     Console.WriteLine("[TCP] Connecting...");
-                    client = new TcpClient(AddressFamily.InterNetwork);
-                    await client.ConnectAsync(ip, port, stoppingToken);
-                    var processingChannel =
-    Channel.CreateBounded<byte[]>(new BoundedChannelOptions(100)
-    {
-        FullMode = BoundedChannelFullMode.Wait
-    });
+                    _client = new TcpClient(AddressFamily.InterNetwork);
+                    _client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
 
+                    await _client.ConnectAsync(ip, port, stoppingToken);
+                    _stream = _client.GetStream();
 
-                    stream = client.GetStream();
+                    processingChannel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(200)
+                    {
+                        FullMode = BoundedChannelFullMode.Wait,
+                        SingleReader = true,
+                        SingleWriter = true
+                    });
+
+                    if (Convert.ToBoolean(_configuration["LogStatus:Event"]) && _trainContext.TrainId != null)
+                    {
+                        _ = _logService.SendLogAsync<EventLog>(_logFactory.CreateEventLog("734 - [TCP] Connected", _configuration["Log:TCMSSource"], _configuration["Log:TCMSSource"]));
+                    }
 
                     Console.WriteLine("[TCP] Connected");
 
-                    using var cts =
-                        CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    var processorTask = ProcessChannelAsync(processingChannel, cts.Token); //sonradan ekledik
-                    var readTask = HandleReadAsync(stream, processingChannel, cts.Token);
-                    var writeTask = HandleWriteAsync(stream, cts.Token);
+                    cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
 
-                    await Task.WhenAny(readTask, writeTask);
+                    var processorTask = ProcessChannelAsync(processingChannel, cts.Token);
+                    var readTask = HandleReadAsync(_stream, processingChannel, cts.Token);
+                    var writeTask = HandleWriteAsync(_stream, cts.Token);
+
+                    var completedTask = await Task.WhenAny(readTask, writeTask);
+                    //if (completedTask.IsFaulted)
+                    //{
+                    //    Console.WriteLine($"[TCP] Task failed: {completedTask.Exception?.Flatten().InnerException?.Message}");
+                    //}
+
+
+                    Console.WriteLine(
+    $"COMPLETED={(completedTask == readTask ? "READ" : "WRITE")} " +
+    $"ReadStatus={readTask.Status} " +
+    $"WriteStatus={writeTask.Status}");
+
+                    if (completedTask.IsFaulted)
+                    {
+                        Console.WriteLine(
+                            $"TASK ERROR = {completedTask.Exception?.Flatten().InnerException}");
+                    }
+
                     cts.Cancel();
+                    processingChannel.Writer.TryComplete();
 
                     await Task.WhenAll(
                         readTask.ContinueWith(_ => { }),
                         writeTask.ContinueWith(_ => { }),
-                         processorTask.ContinueWith(_ => { }) //sonradan ekledik
+                        processorTask.ContinueWith(_ => { })
                     );
                 }
                 catch (Exception ex)
@@ -570,150 +1114,99 @@ namespace Tram34TCMSInterface.Infrastructure.BackgroundServices
                 finally
                 {
                     Cleanup();
-                    Console.WriteLine($"[TCP] Reconnecting in {delay} ms...");
-                    await Task.Delay(delay, stoppingToken);
+                    cts?.Dispose();
+
+                    if (!stoppingToken.IsCancellationRequested)
+                    {
+                        if (Convert.ToBoolean(_configuration["LogStatus:Event"]) && _trainContext.TrainId != null)
+                        {
+                            _ = _logService.SendLogAsync<EventLog>(_logFactory.CreateEventLog($"735 - [TCP] Reconnecting in {delay} ms...", _configuration["Log:TCMSSource"], _configuration["Log:TCMSSource"]));
+                        }
+
+                        Console.WriteLine($"[TCP] Reconnecting in {delay} ms...");
+                        await Task.Delay(delay, stoppingToken);
+                    }
                 }
             }
         }
 
-        // ===================== READ =====================
-
-        private async Task HandleReadAsync(
-            NetworkStream stream,
-             Channel<byte[]> channel,
-            CancellationToken token)
+        private async Task HandleReadAsync(NetworkStream stream, Channel<byte[]> channel, CancellationToken token)
         {
-            Console.WriteLine("[TCP][READ] Started");
-
-            var buffer = new List<byte>(8192);
-            var temp = new byte[1024];
-
-            while (!token.IsCancellationRequested)
+            try
             {
-                int read = await stream.ReadAsync(temp, token);
-                if (read == 0)
-                    throw new IOException("TCP closed");
+                Console.WriteLine("[TCP][READ] Started");
 
-                buffer.AddRange(temp.AsSpan(0, read).ToArray());
+                var buffer = new List<byte>(8192);
+                var temp = new byte[2048];
 
-                Console.WriteLine($"[TCP][READ] {read} bytes, buffer={buffer.Count}");
-
-                //while (true)
-                //{
-                //    if (buffer.Count < HEADER_SIZE)
-                //        break;
-
-                //    int len = BinaryPrimitives.ReadInt32BigEndian(
-                //        CollectionsMarshal.AsSpan(buffer).Slice(0, HEADER_SIZE));
-
-                //    if (len <= 0 || len > MAX_MESSAGE)
-                //    {
-                //        Console.WriteLine($"[TCP][READ][RESYNC] Invalid len={len}");
-                //        ResyncToHeader(buffer);
-                //        continue;
-                //    }
-
-                //    if (buffer.Count < HEADER_SIZE + len)
-                //        break;
-
-                //    byte[] payload = buffer
-                //        .GetRange(HEADER_SIZE, len)
-                //        .ToArray();
-
-                //    buffer.RemoveRange(0, HEADER_SIZE + len);
-
-                //    if (buffer.Count > 0 && buffer[0] == NEWLINE)
-                //        buffer.RemoveAt(0);
-
-                //    Console.WriteLine($"[TCP][READ] Frame OK len={len}");
-
-                //    //_ = SafeProcessAsync(
-                //    //    payload,
-                //    //    client?.Client.RemoteEndPoint as IPEndPoint,
-                //    //    token);
-
-                //    await channel.Writer.WriteAsync(payload, token); // sonradan ekledik
-
-                //}
-
-                while (true)
+                while (!token.IsCancellationRequested)
                 {
-                    if (buffer.Count < HEADER_SIZE)
-                        break;
+                    int read = await stream.ReadAsync(temp, token);
+                    if (read == 0)
+                        throw new IOException("TCP connection closed by remote peer.");
 
-                    int len = BinaryPrimitives.ReadInt32BigEndian(
-                        CollectionsMarshal.AsSpan(buffer).Slice(0, HEADER_SIZE));
+                    buffer.AddRange(temp.AsSpan(0, read).ToArray());
 
-                    if (len <= 0 || len > MAX_MESSAGE)
+                    while (TryExtractFrame(buffer, out var payload))
                     {
-                        ResyncToHeader(buffer);
-                        continue;
+                        await channel.Writer.WriteAsync(payload, token);
                     }
+                }
+            }
+            finally
+            {
+                Console.WriteLine(
+            $"READ EXIT {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            }
 
-                    int total = HEADER_SIZE + len + 1;
 
-                    if (buffer.Count < total)
-                        break;
+        }
 
-                    // newline kontrol
-                    if (buffer[HEADER_SIZE + len] != NEWLINE)
-                    {
-                        Console.WriteLine("[TCP][READ] NEWLINE ERROR → RESYNC");
-                        buffer.RemoveAt(0);
-                        continue;
-                    }
+        private bool TryExtractFrame(List<byte> buffer, out byte[]? payload)
+        {
+            payload = null;
 
-                    byte[] payload = buffer
-                        .GetRange(HEADER_SIZE, len)
-                        .ToArray();
+            if (buffer.Count < HEADER_SIZE)
+                return false;
 
-                    buffer.RemoveRange(0, total);
+            int len = BinaryPrimitives.ReadInt32BigEndian(CollectionsMarshal.AsSpan(buffer).Slice(0, HEADER_SIZE));
 
-                    await channel.Writer.WriteAsync(payload, token);
+            if (len <= 0 || len > MAX_MESSAGE)
+            {
+                buffer.RemoveAt(0);
+                return false;
+            }
+
+            int total = HEADER_SIZE + len + 1;
+
+            if (buffer.Count < total)
+                return false;
+
+            if (buffer[HEADER_SIZE + len] != NEWLINE)
+            {
+                if (Convert.ToBoolean(_configuration["LogStatus:Error"]) && _trainContext.TrainId != null)
+                {
+                    _ = _logService.SendLogAsync<ErrorLog>(_logFactory.CreateErrorLog("762 - Paket sonunda \\n bulunamadı. Resync ediliyor.", _configuration["Log:TCMSSource"], _configuration["Log:TCMSSource"]));
                 }
 
-
+                buffer.RemoveRange(0, HEADER_SIZE);
+                return false;
             }
+
+            payload = buffer.GetRange(HEADER_SIZE, len).ToArray();
+            buffer.RemoveRange(0, total);
+            return true;
         }
 
-        private async Task ProcessChannelAsync(Channel<byte[]> channel,CancellationToken token)
+        private async Task ProcessChannelAsync(Channel<byte[]> channel, CancellationToken token)
         {
-            await foreach (var payload in channel.Reader.ReadAllAsync(token))
+            await foreach (var payload in channel.Reader.ReadAllAsync(CancellationToken.None))
             {
-                await SafeProcessAsync(
-                    payload,
-                    client?.Client.RemoteEndPoint as IPEndPoint,
-                    token);
+                await SafeProcessAsync(payload, _client?.Client.RemoteEndPoint as IPEndPoint, token);
             }
         }
 
-
-
-        // ===================== RESYNC =====================
-
-        private void ResyncToHeader(List<byte> buffer)
-        {
-            while (buffer.Count >= HEADER_SIZE)
-            {
-                int len = BinaryPrimitives.ReadInt32BigEndian(
-                    CollectionsMarshal.AsSpan(buffer).Slice(0, HEADER_SIZE));
-
-                if (len > 0 && len <= MAX_MESSAGE)
-                    return;
-
-                buffer.RemoveAt(0);
-            }
-
-            if (buffer.Count > 8192)
-                buffer.Clear();
-        }
-
-        // ===================== PROCESS =====================
-
-        private async Task SafeProcessAsync(
-            byte[] jsonBytes,
-            IPEndPoint? remote,
-            CancellationToken token)
+        private async Task SafeProcessAsync(byte[] jsonBytes, IPEndPoint? remote, CancellationToken token)
         {
             try
             {
@@ -725,13 +1218,9 @@ namespace Tram34TCMSInterface.Infrastructure.BackgroundServices
             }
         }
 
-        private async Task ProcessAsync(
-            byte[] jsonBytes,
-            IPEndPoint? remote,
-            CancellationToken token)
+        private async Task ProcessAsync(byte[] jsonBytes, IPEndPoint? remote, CancellationToken token)
         {
             JsonDocumentFormatUDP.TrainData? data;
-
             try
             {
                 data = JsonSerializer.Deserialize<JsonDocumentFormatUDP.TrainData>(
@@ -744,131 +1233,109 @@ namespace Tram34TCMSInterface.Infrastructure.BackgroundServices
             }
             catch
             {
+                if (Convert.ToBoolean(_configuration["LogStatus:Error"]) && _trainContext.TrainId != null)
+                {
+                    _ = _logService.SendLogAsync<ErrorLog>(_logFactory.CreateErrorLog("763 - [PROCESS] JSON parse sırasında hata oluştu", _configuration["Log:TCMSSource"], _configuration["Log:TCMSSource"]));
+                }
                 Console.WriteLine("[PROCESS] JSON parse failed");
                 return;
             }
 
-            if (data == null)
-                return;
+            if (data == null) return;
 
-            Console.WriteLine("[PROCESS] JSON parsed OK");
+            var result = await _mediator.Send(new ReadDataFromTCMSWithTCPCommand
+            {
+                DataBytes = jsonBytes,
+                RemoteEndPoint = remote
+            }, token);
 
-            var result = await mediator.Send(
-                new ReadDataFromTCMSWithTCPCommand
-                {
-                    DataBytes = jsonBytes,
-                    RemoteEndPoint = remote
-                },
-                token);
+            if (result == null) return;
 
-            if (result == null)
-                return;
+            var task1 = _mediator.Send(new SendCoupledDataToCoupleExchangeFromTCMSCommand { trainData = result }, token);
+            var task2 = _mediator.Send(new SendTakoMeterPulseDataToTakoReadExchangeFromTCMSCommand { trainData = result }, token);
 
-            await mediator.Send(
-                new SendCoupledDataToCoupleExchangeFromTCMSCommand { trainData = result },
-                token);
-
-            await mediator.Send(
-                new SendTakoMeterPulseDataToTakoReadExchangeFromTCMSCommand { trainData = result },
-                token);
+            await Task.WhenAll(task1, task2);
         }
 
-        // ===================== WRITE =====================
+        private static string? GetHostIp() => Environment.GetEnvironmentVariable("HOST_IPV4");
 
-        private async Task HandleWriteAsync(
-     NetworkStream stream,
-     CancellationToken cancellationToken)
+        private async Task HandleWriteAsync(NetworkStream stream, CancellationToken cancellationToken)
         {
             Console.WriteLine("[TCP][WRITE] Started");
-
-            uint heartbeat = 0;
-
-            while (!cancellationToken.IsCancellationRequested)
+            try
             {
-                try
+                uint heartbeat = 0;
+                var ip = GetHostIp();
+
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    var now = DateTime.UtcNow;
-
-                    var outgoingData = new
-                    {
-                        TimeStamp = now.ToString("yyyy-MM-ddTHH:mm:ss"),
-                        vDate = now.ToString("yyyy-MM-dd"),
-                        vTime = now.ToString("HH:mm:ss"),
-                        IP = "192.168.1.40",
-                        Heartbeat = heartbeat++,
-
-                        YBS_Announcement_State = true,
-                        YBS_Intercom_State = true,
-
-                        YBS_Intercom_1 = false,
-                        YBS_Intercom_2 = false,
-                        YBS_Intercom_3 = false,
-                        YBS_Intercom_4 = false,
-                        YBS_Intercom_5 = false,
-                        YBS_Intercom_6 = false,
-                        YBS_Intercom_7 = false,
-                        YBS_Intercom_8 = false
-                    };
-
-                    string json = JsonSerializer.Serialize(outgoingData);
-                    byte[] body = Encoding.UTF8.GetBytes(json);
-
-                    // HEADER(4) + BODY + \n
-                    byte[] packet = new byte[HEADER_SIZE + body.Length + 1];
-
-                    BinaryPrimitives.WriteInt32BigEndian(
-                        packet.AsSpan(0, HEADER_SIZE),
-                        body.Length);
-
-                    Buffer.BlockCopy(
-                        body,
-                        0,
-                        packet,
-                        HEADER_SIZE,
-                        body.Length);
-
-                    packet[^1] = NEWLINE;
-
-                    //await stream.WriteAsync(packet, cancellationToken);
-                    //await stream.FlushAsync(cancellationToken);
-
-                    await _writeLock.WaitAsync(cancellationToken);
                     try
                     {
-                        await stream.WriteAsync(packet, cancellationToken);
-                        await stream.FlushAsync(cancellationToken);
+                        var now = DateTime.UtcNow;
+                        var outgoingData = new
+                        {
+                            TimeStamp = now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                            vDate = now.ToString("yyyy-MM-dd"),
+                            vTime = now.ToString("HH:mm:ss"),
+                            IP = ip,
+                            Heartbeat = heartbeat++,
+                            YBS_Announcement_State = true,
+                            YBS_Intercom_State = true,
+                            YBS_Intercom_1 = false,
+                            YBS_Intercom_2 = false,
+                            YBS_Intercom_3 = false,
+                            YBS_Intercom_4 = false,
+                            YBS_Intercom_5 = false,
+                            YBS_Intercom_6 = false,
+                            YBS_Intercom_7 = false,
+                            YBS_Intercom_8 = false
+                        };
+
+                        string json = JsonSerializer.Serialize(outgoingData);
+                        byte[] body = Encoding.UTF8.GetBytes(json);
+                        byte[] packet = new byte[HEADER_SIZE + body.Length + 1];
+
+                        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(0, HEADER_SIZE), body.Length);
+                        Buffer.BlockCopy(body, 0, packet, HEADER_SIZE, body.Length);
+                        packet[^1] = NEWLINE;
+
+                        await _writeLock.WaitAsync(cancellationToken);
+                        try
+                        {
+                            await stream.WriteAsync(packet, cancellationToken);
+                            await stream.FlushAsync(cancellationToken);
+                        }
+                        finally
+                        {
+                            _writeLock.Release();
+                        }
+
+                        await Task.Delay(500, cancellationToken);
                     }
-                    finally
+                    catch (OperationCanceledException)
                     {
-                        _writeLock.Release();
+                        break;
                     }
-
-
-                    Console.WriteLine($"[TCP][WRITE] Sent {body.Length} bytes");
-                    Console.WriteLine($"[TCP][WRITE][JSON] {json}");
-
-                    await Task.Delay(500, cancellationToken);
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[TCP][WRITE][ERROR] {ex.Message}");
+                        throw;
+                    }
                 }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[TCP][WRITE][ERROR] {ex.Message}");
-                    throw; // bağlantı koparsa yukarı düşsün → reconnect
-                }
+            }
+            finally
+            {
+                Console.WriteLine(
+          $"[TCP][WRITE] EXIT {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             }
         }
 
-        // ===================== CLEANUP =====================
-
         private void Cleanup()
         {
-            try { stream?.Dispose(); } catch { }
-            try { client?.Dispose(); } catch { }
-            stream = null;
-            client = null;
+            try { _stream?.Dispose(); } catch { }
+            try { _client?.Dispose(); } catch { }
+            _stream = null;
+            _client = null;
         }
     }
 }

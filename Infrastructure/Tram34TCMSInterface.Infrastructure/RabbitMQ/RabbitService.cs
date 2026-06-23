@@ -82,7 +82,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
 
 
             _logService.SendLogAsync<EventLog>(
-                _logFactory.CreateEventLog($"[RabbitMQ][{host}] RabbitMQ {host} bağlantısı yeniden oluşturuldu.", configuration["Log:TCMSSource"], "RabbitMQ"));
+                _logFactory.CreateEventLog($"1001 - RabbitMQ {host} bağlantısı yeniden oluşturuldu.", configuration["Log:TCMSSource"], "RabbitMQ"));
 
             await Task.CompletedTask;
         }
@@ -93,7 +93,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
             Console.WriteLine($"{host} için RabbitMQ bağlantısı yeniden bağlanıyor... {@event.Exception.Message}");
 
 
-            _logService.SendLogAsync(_logFactory.CreateErrorLog($"[ConnectionRecoveryError][RabbitMQ][{host}] RabbitMQ'da {host} için yeniden bağlanmayı deniyor.", configuration["Log:TCMSSource"], "Software"));
+            _logService.SendLogAsync(_logFactory.CreateErrorLog($"1003 - RabbitMQ'da {host} için yeniden bağlanmayı deniyor.", configuration["Log:TCMSSource"], "Software"));
 
             await Task.CompletedTask;
         }
@@ -103,7 +103,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
             Console.WriteLine($"{host} için RabbitMQ bağlantısı kesildi... {@event.ReplyText}");
 
 
-            _logService.SendLogAsync(_logFactory.CreateErrorLog($"[ConnectionShutdown][RabbitMQ][{host}] RabbitMQ'da {host} için bağlantı kesildi.", configuration["Log:TCMSSource"], "Software"));
+            _logService.SendLogAsync(_logFactory.CreateErrorLog($"1004 - RabbitMQ'da {host} için bağlantı kesildi.", configuration["Log:TCMSSource"], "Software"));
 
             await Task.CompletedTask;
         }
@@ -145,7 +145,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
                 {
                     Console.WriteLine($"{host} için ilk bağlantı hatası ({attempt}. deneme): {ex.Message}");
 
-                    _logService.SendLogAsync(_logFactory.CreateErrorLog($"[BrokerUnreachableException][RabbitMQ][{host}] RabbitMQ {host}'a bağlanamadı.", configuration["Log:TCMSSource"], "Software"));
+                    _logService.SendLogAsync(_logFactory.CreateErrorLog($"1005 - RabbitMQ {host}'a bağlanamadı.", configuration["Log:TCMSSource"], "Software"));
 
                     await Task.Delay(TimeSpan.FromSeconds(5));
                 }
@@ -203,7 +203,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
                     .FirstOrDefault();
 
 
-                    Console.WriteLine($"[JsonException][RabbitMQ][{host}] RabbitMQ {consumer.Channel.CurrentQueue} kuyruğuna yanlış türde veri geldi.");
+                    Console.WriteLine($"1006 - RabbitMQ {consumer.Channel.CurrentQueue} kuyruğuna yanlış türde veri geldi.");
                     _logService.SendLogAsync(_logFactory.CreateErrorLog($"[JsonException][RabbitMQ][{host}] RabbitMQ {consumer.Channel.CurrentQueue} kuyruğuna yanlış türde veri geldi.", configuration["Log:TCMSSource"], "Software"));
 
                 }
@@ -259,13 +259,13 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
 
 
                 Console.WriteLine($"[{host}] -> [{queueName}] Bağlandı");
-                _logService.SendLogAsync<InformationLog>(_logFactory.CreateInformationLog($"[RabbitMQ][{host}]. RabbitMQ {host} -> {queueName} kuyruğuna bağlandı.", configuration["Log:TCMSSource"]));
+                _logService.SendLogAsync<InformationLog>(_logFactory.CreateInformationLog($"1000 - RabbitMQ {host} -> {queueName} kuyruğuna bağlandı.", configuration["Log:TCMSSource"]));
 
             }
             catch (Exception ex)
             {
 
-                _logService.SendLogAsync(_logFactory.CreateErrorLog($"[{ex.GetType().Name}][RabbitMQ][{host}] RabbitMQ {host} -> {queueName} kuyruğuna bağlanırken bir hata oluştu.", configuration["Log:TCMSSource"], "Software"));
+                _logService.SendLogAsync(_logFactory.CreateErrorLog($"1007 - RabbitMQ {host} -> {queueName} kuyruğuna bağlanırken bir hata oluştu.", configuration["Log:TCMSSource"], "Software"));
 
                 _channelConfigurations[host].Lost.Add(new ChannelConfiguration<T>(host, exchangeName, exchangeType, queueName, routingKey, management, act, channel));
                 Console.WriteLine("Hata oluştu :" + ex.Message);
@@ -288,13 +288,13 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
                 var body = Encoding.UTF8.GetBytes(message);
                 var properties = new BasicProperties() { Persistent = true };
                 await channel.BasicPublishAsync(exchange: exchangeName, routingKey: routingKey, mandatory: false, basicProperties: properties, body: body);
-                Console.WriteLine($"[{host}] -> [{exchangeName}] mesaj gönderildi.");
+               // Console.WriteLine($"[{host}] -> [{exchangeName}] mesaj gönderildi.");
 
                 /*_logService.SendLogAsync<InformationLog>(_logFactory.CreateInformationLog($"[RabbitMQ][{host}]. RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderildi.", "HMIController"));*/
 
 
                 _logService.SendLogAsync<EventLog>(
-                    _logFactory.CreateEventLog($"[RabbitMQ][{host}]. RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderildi.", configuration["Log:TCMSSource"], "RabbitMQ"));
+                    _logFactory.CreateEventLog($"1002 - RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderildi.", configuration["Log:TCMSSource"], "RabbitMQ"));
 
 
                 return true;
@@ -303,7 +303,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
             {
                 Console.WriteLine("Publish işlemi 1 saniyeyi geçti ve iptal edildi.");
 
-                _logService.SendLogAsync(_logFactory.CreateErrorLog($"[OperationCanceledException][RabbitMQ][{host}] RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderilemedi.", configuration["Log:TCMSSource"], "Software"));
+                _logService.SendLogAsync(_logFactory.CreateErrorLog($"1008 - RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderilemedi.", configuration["Log:TCMSSource"], "Software"));
 
                 return false;
             }
@@ -312,7 +312,7 @@ namespace Tram34TCMSInterface.Infrastructure.RabbitMQ
 
                 Console.WriteLine($"[{host}] -> [{exchangeName}] Mesaj gönderilirken hata oluştu: " + ex.Message);
 
-                _logService.SendLogAsync(_logFactory.CreateErrorLog($"[{ex.GetType().Name}][RabbitMQ][{host}] RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderilemedi.", configuration["Log:TCMSSource"], "Software"));
+                _logService.SendLogAsync(_logFactory.CreateErrorLog($"1008 - RabbitMQ {host} -> {exchangeName} exchange'ine veri gönderilemedi.", configuration["Log:TCMSSource"], "Software"));
 
                 if (management == ManagementEnum.LastMessage)
                 {

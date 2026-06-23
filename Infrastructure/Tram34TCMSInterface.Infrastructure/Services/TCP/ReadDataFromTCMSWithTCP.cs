@@ -339,14 +339,24 @@ namespace Tram34TCMSInterface.Infrastructure.Services.TCP
                     data.TRAIN == null ||
                     string.IsNullOrEmpty(data.TRAIN.ID))
                 {
+                    if (Convert.ToBoolean(configuration["LogStatus:Error"]) && trainContext.TrainId != null)
+                    {
+                        logService.SendLogAsync<ErrorLog>(logFactory.CreateErrorLog("764 - Geçersiz JSON: masterTrainId veya currentTrain.ID null/boş, atıldı.", configuration["Log:TCMSSource"],"Software"));
+                    }
+
                     Console.WriteLine("Geçersiz JSON: masterTrainId veya currentTrain.ID null/boş, atıldı.");
                     return null;
+
                 }
 
                 return data;
             }
             catch (Exception ex)
             {
+                if (Convert.ToBoolean(configuration["LogStatus:Error"]) && trainContext.TrainId != null)
+                {
+                    logService.SendLogAsync<ErrorLog>(logFactory.CreateErrorLog($"JSON parse hatası: {ex.Message}", configuration["Log:TCMSSource"], "Software"));
+                }
                 Console.WriteLine($"JSON parse hatası: {ex.Message}");
                 return null;
             }
@@ -435,12 +445,12 @@ namespace Tram34TCMSInterface.Infrastructure.Services.TCP
                         continue;
 
 
-                    Console.WriteLine(json);
+                   // Console.WriteLine(json);
                     if (Convert.ToBoolean(configuration["LogStatus:Event"]))
                     {
                         logService.SendLogAsync<EventLog>(
                            logFactory.CreateEventLog(
-                               $"{string.Join(",", coupledTrainIds)} Kuplaj Bilgisi Alındı",
+                               $"731 - {json} Kuplaj Bilgisi Alındı",
                                configuration["Log:TCMSSource"],
                                configuration["Log:TCMSSource"]));
                     }
@@ -505,12 +515,12 @@ namespace Tram34TCMSInterface.Infrastructure.Services.TCP
                     "",
                     pulseJson,
                     ManagementEnum.Live);
-                Console.WriteLine(pulseJson);
+               // Console.WriteLine(pulseJson);
                 if (Convert.ToBoolean(configuration["LogStatus:Event"]))
                 {
                     logService.SendLogAsync<EventLog>(
                        logFactory.CreateEventLog(
-                           $"Pulse {data.TachoMeterPulse} gönderildi",
+                           $"732 - Pulse {pulseJson} gönderildi",
                            configuration["Log:TCMSSource"],
                            configuration["Log:TCMSSource"]));
                 }

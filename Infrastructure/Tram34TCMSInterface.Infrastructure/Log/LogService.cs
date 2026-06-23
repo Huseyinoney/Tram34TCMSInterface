@@ -57,7 +57,7 @@ namespace Tram34TCMSInterface.Infrastructure.Log
                 }
                 else
                 {
-                    Console.WriteLine($"Log başarıyla gönderildi: {log.MessageType}");
+                    //Console.WriteLine($"Log başarıyla gönderildi: {log.MessageType}");
                 }
             }
             catch (HttpRequestException httpEx)
