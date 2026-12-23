@@ -11,5 +11,7 @@
 
         //TCMS'in Kuplajdaki Trenin Bilgilerini Diğer Uygulamaların Alması İçin Attığı Kuyruk İsmi
         public const string CoupledTrainsExchangeName = "CoupledTrains";
+        public const string ApplicationHealthStatusExchangeName = "HealthStatusTCMS";
+        public const string ApplicationHealthStatusQueue = "DDUApplicationHealthStatus";
     }
 }

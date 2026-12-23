@@ -348,7 +348,7 @@ namespace Tram34TCMSInterface.Infrastructure.Services.TCP
                     return null;
 
                 }
-
+                Console.WriteLine($"{jsonString}");
                 return data;
             }
             catch (Exception ex)
@@ -492,6 +492,7 @@ namespace Tram34TCMSInterface.Infrastructure.Services.TCP
                 string pulseJson = JsonSerializer.Serialize(new
                 {
                     data.TachoMeterPulse,
+                    data.TachoMeterValue,
                     data.ZeroSpeed,
                     data.TrainSpeed,
                     Doors = new

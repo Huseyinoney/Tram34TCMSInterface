@@ -21,6 +21,9 @@ namespace Tram34TCMSInterface.Domain.Models
             [JsonPropertyName("TachoMeterPulse")]
             public bool TachoMeterPulse { get; set; }
 
+            [JsonPropertyName("TachoMeterValue")]
+            public int TachoMeterValue { get; set; }
+
             [JsonPropertyName("vDate")]
             public string Date { get; set; }
 

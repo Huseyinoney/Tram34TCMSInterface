@@ -1,12 +1,14 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Tram34TCMSInterface.Application.Abstractions;
 using Tram34TCMSInterface.Application.Abstractions.CacheMemory;
 using Tram34TCMSInterface.Application.Abstractions.Common;
 using Tram34TCMSInterface.Application.Abstractions.LogService;
 using Tram34TCMSInterface.Application.Abstractions.MongoDB;
 using Tram34TCMSInterface.Application.Abstractions.TCP;
 using Tram34TCMSInterface.Application.Features.ReadDataFromTCMSWithTCP;
+using Tram34TCMSInterface.Domain.Models;
 using Tram34TCMSInterface.Infrastructure.BackgroundServices;
 using Tram34TCMSInterface.Infrastructure.Common;
 using Tram34TCMSInterface.Infrastructure.Log;
@@ -49,6 +51,8 @@ builder.Services.AddSingleton<IRabbitService, RabbitService>();
 //builder.Services.AddHostedService<TCPSenderBackgroundService>();
 builder.Services.AddHostedService<IAMALIVE>();
 builder.Services.AddHostedService<ReadDataFromTCMSWithTCPBackgroundService>();
+builder.Services.AddSingleton<DeviceStatusStore>();
+builder.Services.AddHostedService<AnnounceRabbitMQService>();
 
 using IHost host = builder.Build();
 await host.RunAsync();
